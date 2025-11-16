@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="yo">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Yorùbá Text to Speech</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg: #0f172a; --card: #111827; --muted: #94a3b8; --text: #e5e7eb; --accent: #22c55e; --accent2: #38bdf8; }
+    * { box-sizing: border-box }
+    body { margin:0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background: var(--bg); color: var(--text) }
+    .container { max-width: 980px; margin: 0 auto; padding: 24px }
+    header { display:flex; align-items:center; justify-content:space-between; padding: 32px 0 }
+    .logo { font-weight:800; letter-spacing:0.4px }
+    .card { background: linear-gradient(180deg, var(--card), #0b1220); border: 1px solid #1f2937; border-radius: 14px; padding: 18px }
+    .grid { display:grid; grid-template-columns: 1.1fr 0.9fr; gap: 18px }
+    .controls { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px }
+    label { font-size: 14px; color: var(--muted) }
+    textarea { width:100%; min-height: 180px; resize: vertical; border-radius:10px; border:1px solid #1f2937; padding:12px; background:#0b1220; color:var(--text); font-size:16px }
+    select, input[type="range"] { width:100%; margin-top:8px }
+    .btn-row { display:flex; flex-wrap:wrap; gap:10px; margin-top: 14px }
+    .btn { display:inline-flex; align-items:center; gap:8px; background: var(--accent); color:#052e13; padding:10px 14px; border-radius:10px; border: none; font-weight:600; cursor:pointer }
+    .btn.secondary { background: var(--accent2); color:#022031 }
+    .btn.muted { background: #334155; color:#dbeafe }
+    .hint { font-size: 13px; color: var(--muted) }
+    .status { margin-top:10px; font-size: 14px; color: #cbd5e1 }
+    .footer { padding: 26px 0; font-size: 13px; color: var(--muted) }
+    .badge { display:inline-block; padding:2px 8px; border:1px solid #1f2937; border-radius:999px; font-size:12px; color:#a3e635; margin-left:8px }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo">Yorùbá TTS</div>
+      <div class="hint">Kọ Yorùbá rẹ, tẹ bọtìnì ki o gbọ́ ohùn.</div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2 style="margin:0 0 10px">Text</h2>
+        <textarea id="text" placeholder="Apẹẹrẹ: ‘Bí a bá ṣe bí a ṣe ń rí, a ò ní ṣìṣẹ́.’"></textarea>
+        <div class="controls">
+          <div>
+            <label>Rate</label>
+            <input id="rate" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
+          </div>
+          <div>
+            <label>Pitch</label>
+            <input id="pitch" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn" id="speakBtn">Speak Yoruba</button>
+          <button class="btn secondary" id="pauseBtn">Pause</button>
+          <button class="btn secondary" id="resumeBtn">Resume</button>
+          <button class="btn muted" id="stopBtn">Stop</button>
+          <button class="btn muted" id="downloadBtn" title="Record and download audio (experimental)">Download audio</button>
+        </div>
+        <div class="status" id="status"></div>
+      </section>
+
+      <aside class="card">
+        <h2 style="margin:0 0 10px">Voice</h2>
+        <label>Choose voice (Yorùbá preferred)</label>
+        <select id="voiceSelect"></select>
+        <div id="voiceInfo" class="hint" style="margin-top:10px"></div>
+        <div class="hint" style="margin-top:12px">
+          Tip: On some devices, installing a Yorùbá voice (yo-NG) in system settings improves pronunciation.
+        </div>
+        <div style="margin-top:12px">
+          <span class="badge" id="langBadge">lang: yo-NG</span>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="footer">
+      © <span id="year"></span> Yorùbá TTS — Free, browser‑based. Voice availability depends on your device and browser.
+    </footer>
+  </div>
+
+  <script>
+    const textEl = document.getElementById('text');
+    const rateEl = document.getElementById('rate');
+    const pitchEl = document.getElementById('pitch');
+    const speakBtn = document.getElementById('speakBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const resumeBtn = document.getElementById('resumeBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const voiceSelect = document.getElementById('voiceSelect');
+    const voiceInfo = document.getElementById('voiceInfo');
+    const statusEl = document.getElementById('status');
+    document.getElementById('year').textContent = new Date().getFullYear();
+
+    const synth = window.speechSynthesis;
+    let voices = [];
+    let currentVoice = null;
+    let mediaRecorder;
+    let chunks = [];
+
+    function listVoices() {
+      voices = synth.getVoices().sort((a,b) => (a.lang||'').localeCompare(b.lang||''));
+      voiceSelect.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      voices.forEach((v, idx) => {
+        const opt = document.createElement('option');
+        opt.value = idx;
+        opt.textContent = `${v.name} — ${v.lang}`;
+        // Prefer Yoruba variants
+        if ((v.lang || '').toLowerCase().startsWith('yo')) opt.textContent += ' (Yorùbá)';
+        frag.appendChild(opt);
+      });
+      voiceSelect.appendChild(frag);
+
+      // Auto-select a Yoruba voice if available
+      const yoIndex = voices.findIndex(v => (v.lang || '').toLowerCase().startsWith('yo'));
+      voiceSelect.value = yoIndex >= 0 ? yoIndex : 0;
+      currentVoice = voices[voiceSelect.value] || null;
+      updateVoiceInfo();
+    }
+
+    function updateVoiceInfo() {
+      if (!currentVoice) {
+        voiceInfo.textContent = 'No voices detected. Try reloading the page after voices load.';
+        return;
+      }
+      const isYoruba = (currentVoice.lang || '').toLowerCase().startsWith('yo');
+      voiceInfo.textContent = isYoruba
+        ? `Selected voice supports Yorùbá (${currentVoice.lang}).`
+        : `Selected voice is ${currentVoice.lang}. If pronunciation sounds off, pick a Yorùbá voice (yo-NG) if listed.`;
+    }
+
+    speechSynthesis.onvoiceschanged = () => listVoices();
+    // Initial attempt (some browsers populate asynchronously)
+    setTimeout(listVoices, 200);
+
+    voiceSelect.addEventListener('change', () => {
+      currentVoice = voices[voiceSelect.value] || null;
+      updateVoiceInfo();
+    });
+
+    function speak() {
+      const text = (textEl.value || '').trim();
+      if (!text) {
+        statusEl.textContent = 'Please enter Yorùbá text.';
+        return;
+      }
+      if (synth.speaking) synth.cancel();
+
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'yo-NG';            // Request Yoruba (Nigeria)
+      utter.rate = parseFloat(rateEl.value);
+      utter.pitch = parseFloat(pitchEl.value);
+      if (currentVoice) utter.voice = currentVoice;
+
+      utter.onstart = () => { statusEl.textContent = 'Speaking…'; };
+      utter.onend = () => { statusEl.textContent = 'Done.'; stopRecording(); };
+      utter.onerror = (e) => { statusEl.textContent = 'Error speaking text.'; stopRecording(); };
+
+      // Attempt to record audio output (limited support)
+      startRecording();
+
+      synth.speak(utter);
+    }
+
+    speakBtn.addEventListener('click', speak);
+    pauseBtn.addEventListener('click', () => {
+      if (synth.speaking && !synth.paused) { synth.pause(); statusEl.textContent = 'Paused.'; }
+    });
+    resumeBtn.addEventListener('click', () => {
+      if (synth.paused) { synth.resume(); statusEl.textContent = 'Resumed.'; }
+    });
+    stopBtn.addEventListener('click', () => {
+      if (synth.speaking) { synth.cancel(); statusEl.textContent = 'Stopped.'; stopRecording(true); }
+    });
+
+    // Experimental recording via MediaRecorder + audio capture
+    async function startRecording() {
+      chunks = [];
+      downloadBtn.disabled = true;
+      // Create an audio element to route speech (not directly possible), so we synthesize a silent input for recorder.
+      // Many browsers do not allow capturing speechSynthesis audio; we fallback gracefully.
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // This records microphone, not synthesized audio. We disable by default to avoid confusion.
+        // Commented out to prevent recording mic:
+        // mediaRecorder = new MediaRecorder(stream);
+        // mediaRecorder.ondataavailable = e => chunks.push(e.data);
+        // mediaRecorder.onstop = () => {
+        //   const blob = new Blob(chunks, { type: 'audio/webm' });
+        //   const url = URL.createObjectURL(blob);
+        //   const a = document.createElement('a');
+        //   a.href = url; a.download = 'yoruba-tts.webm'; a.click();
+        //   URL.revokeObjectURL(url);
+        // };
+        // mediaRecorder.start();
+        // For clarity, we keep download disabled unless a proper capture path is available.
+        statusEl.textContent = 'Speaking… (download disabled: browser limits capturing synthesized audio).';
+      } catch (e) {
+        // No mic permission; keep disabled
+      }
+    }
+    function stopRecording(cancelled = false) {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+      downloadBtn.disabled = true;
+      if (!cancelled) {
+        // If you integrate a server TTS later, enable download when you have the blob.
+      }
+    }
+
+    // Disable download by default; enable only if you wire up server-side TTS returning audio.
+    downloadBtn.disabled = true;
+    downloadBtn.addEventListener('click', () => {
+      // Left intentionally disabled; see comments above.
+      alert('Download is experimental and disabled on this device/browser.');
+    });
+  </script>
+</body>
+</html>
